@@ -9,6 +9,8 @@
 #define BUFSIZE  1024
 char buf[BUFSIZE];
 
+static struct proc_dir_entry *my_entry;
+
 static ssize_t Mywrite(struct file *fileptr, const char __user *ubuf, size_t buffer_len, loff_t *offset){
     /* Do nothing */
 	return 0;
@@ -47,13 +49,15 @@ static struct proc_ops Myops = {
 
 // Load the module
 static int My_Kernel_Init(void){
-    proc_create(procfs_name, 0644, NULL, &Myops);   
+    my_entry = proc_create(procfs_name, 0644, NULL, &Myops);   
+    if (!my_entry) return -ENOMEM;
     pr_info("My kernel says Hi");
     return 0;
 }
 
 // Unload module
 static void My_Kernel_Exit(void){
+    if (my_entry) proc_remove(my_entry); 
     pr_info("My kernel says GOODBYE");
 }
 

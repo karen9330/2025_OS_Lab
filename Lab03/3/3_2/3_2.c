@@ -23,6 +23,7 @@ int **y;
 int **z;
 pid_t tid1, tid2;
 
+pthread_spinlock_t lock;
 // Put file data intp x array
 void data_processing(void){
     int tmp;
@@ -51,7 +52,7 @@ void data_processing(void){
 
 void *thread1(void *arg){
     char data[30];
-    sprintf(data, "%s", "Thread 1 says hello!");
+    sprintf(data, "%s", "Thread 1 says hello!\n");
 
 #if (THREAD_NUMBER == 1)
     for(int i=0; i<matrix_row_x; i++){
@@ -75,7 +76,7 @@ void *thread1(void *arg){
     /* Hint: Write data into proc file.*/
     pthread_spin_lock(&lock);
 
-    FILE *fd = fopen("/proc/Mythread_info", "w");
+    FILE *fd = fopen("/proc/Mythread_info_2", "w");
     fwrite(data, sizeof(char), strlen(data), fd);
     fclose(fd);
     /****************/
@@ -91,7 +92,7 @@ void *thread1(void *arg){
 #if (THREAD_NUMBER == 2)
 void *thread2(void *arg){
     char data[30];
-    sprintf(data, "%s", "Thread 2 says hello!");
+    sprintf(data, "%s", "Thread 2 says hello!\n");
     for(int i=matrix_row_x/2; i<matrix_row_x; i++){
         for(int j=0; j<matrix_col_y; j++){
             for(int k=0; k<matrix_row_y; k++){
@@ -104,7 +105,7 @@ void *thread2(void *arg){
     /* Hint: Write data into proc file.*/
     pthread_spin_lock(&lock);
 
-    FILE *fd = fopen("/proc/Mythread_info", "w");
+    FILE *fd = fopen("/proc/Mythread_info_2", "w");
     fwrite(data, sizeof(char), strlen(data), fd);
     fclose(fd);
     /****************/   
@@ -134,20 +135,26 @@ int main(){
     fptr1 = fopen("m1.txt", "r");
     fptr2 = fopen("m2.txt", "r");
     fptr3 = fopen("3_2.txt", "a");
-    fptr4 = fopen("/proc/Mythread_info", "r");
-    fptr5 = fopen("/proc/Mythread_info", "r");
+    fptr4 = fopen("/proc/Mythread_info_2", "r");
+    fptr5 = fopen("/proc/Mythread_info_2", "r");
 
     pthread_t t1, t2;
     data_processing();
     fprintf(fptr3, "%d %d\n", matrix_row_x, matrix_col_y);
-
+    
+    pthread_spin_init(&lock, 0);
+    
     pthread_create(&t1, NULL, thread1, NULL);
 #if (THREAD_NUMBER==2)
     pthread_create(&t2, NULL, thread2, NULL);
 #endif
     pthread_join(t1, NULL);
+    #if (THREAD_NUMBER==2)
     pthread_join(t2, NULL);
-
+    #endif
+    
+    pthread_spin_destroy(&lock);
+    
     for(int i=0; i<matrix_row_x; i++){
         for(int j=0; j<matrix_col_y; j++){
             fprintf(fptr3, "%d ", z[i][j]);

@@ -73,7 +73,7 @@ int spawn_proc(struct cmd_node *p)
 		int status = execvp(p->args[0], p->args);
 		if(status == -1) {
 			perror("execvp");
-            exit(EXIT_FAILURE);
+                        exit(EXIT_FAILURE);
 		}
 	}
 	else {	// parent
@@ -100,11 +100,9 @@ int spawn_proc(struct cmd_node *p)
  */
 int fork_cmd_node(struct cmd *cmd)
 {
-	int in_fd = 0;	// prev node pipe read
 	struct cmd_node *p = cmd->head;
 	while (p) {
 		int fd[2];
-		p->in = in_fd;
 
 		if(p->next) {
 			if(pipe(fd) == -1) {
@@ -115,15 +113,12 @@ int fork_cmd_node(struct cmd *cmd)
 			p->out = fd[1];	 // curr node output is to pipe
 			p->next->in = fd[0];	// next node input is from pipe read
 		}
-		else {
-			p->out = 1;	// last node output is stdout
-		}
+	
 		spawn_proc(p);
 
 		if(p->in != 0) close(p->in);
 		if(p->out != 1) close(p->out);
 
-		if(p->next) in_fd = fd[0];
 		p = p->next;
 	}
 	

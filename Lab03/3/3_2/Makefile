@@ -1,4 +1,4 @@
-TARGET_MODULE := My_Kernel
+TARGET_MODULE := My_Kernel_2
 
 obj-m := $(TARGET_MODULE).o
 

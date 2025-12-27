@@ -51,7 +51,7 @@ void *thread1(void *arg){
         for(int j=0; j<matrix_col_y; j++){
             res = 0;
             for(int k=0; k<matrix_row_y/2; k++){
-                res += x[i][k] * y[j][k];
+                res += x[i][k] * y[k][j];
             }
             pthread_spin_lock(&lock);
             z[i][j] += res;
@@ -70,7 +70,7 @@ void *thread2(void *arg) {
         for(int j=0; j<matrix_col_y; j++){
             res = 0;
             for(int k=matrix_row_y/2; k<matrix_row_y; k++){
-                res += x[i][k] * y[j][k];
+                res += x[i][k] * y[k][j];
             }     
             pthread_spin_lock(&lock);
             z[i][j] += res;
@@ -93,7 +93,7 @@ int main() {
     z = malloc(sizeof(int*)*matrix_row_x);
     for(int i=0; i<matrix_row_x; i++){
         z[i] = malloc(sizeof(int)*matrix_col_y);
-        memset(z, 0, sizeof(int)*matrix_col_y);
+        memset(z[i], 0, sizeof(int)*matrix_col_y);
     }
     
     fptr1 = fopen("m1.txt", "r");

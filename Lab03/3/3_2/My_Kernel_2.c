@@ -5,9 +5,11 @@
 #include <linux/proc_fs.h>
 #include <asm/current.h>
 
-#define procfs_name "Mythread_info"
+#define procfs_name "Mythread_info_2"
 #define BUFSIZE  1024
 char buf[BUFSIZE]; //kernel buffer
+
+static struct proc_dir_entry *my_entry;
 
 static ssize_t Mywrite(struct file *fileptr, const char __user *ubuf, size_t ubuffer_len, loff_t *offset){
     /*Your code here*/
@@ -47,12 +49,14 @@ static struct proc_ops Myops = {
 };
 
 static int My_Kernel_Init(void){
-    proc_create(procfs_name, 0644, NULL, &Myops);   
+    my_entry = proc_create(procfs_name, 0644, NULL, &Myops);   
+    if (!my_entry) return -ENOMEM;
     pr_info("My kernel says Hi");
     return 0;
 }
 
 static void My_Kernel_Exit(void){
+    if (my_entry) proc_remove(my_entry);  
     pr_info("My kernel says GOODBYE");
 }
 
