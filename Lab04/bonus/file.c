@@ -18,29 +18,36 @@
 static ssize_t osfs_read(struct file *filp, char __user *buf, size_t len, loff_t *ppos)
 {
     struct inode *inode = file_inode(filp);
-    struct osfs_inode *osfs_inode = inode->i_private;
+    struct osfs_inode *oi = inode->i_private;
     struct osfs_sb_info *sb_info = inode->i_sb->s_fs_info;
-    void *data_block;
-    ssize_t bytes_read;
 
     // If the file has not been allocated a data block, it indicates the file is empty
-    if (osfs_inode->i_blocks == 0)
-        return 0;
+    if (*ppos >= oi->i_size) return 0;
 
-    if (*ppos >= osfs_inode->i_size)
-        return 0;
+    if (*ppos + len > oi->i_size) len = oi->i_size - *ppos;
 
-    if (*ppos + len > osfs_inode->i_size)
-        len = osfs_inode->i_size - *ppos;
+    size_t left = len;
+    size_t copied = 0;
 
-    data_block = sb_info->data_blocks + osfs_inode->i_block * BLOCK_SIZE + *ppos;
-    if (copy_to_user(buf, data_block, len))
-        return -EFAULT;
+    while (left > 0) {
+        uint32_t lblock = (uint32_t)(*ppos / BLOCK_SIZE);
+        uint32_t off = (uint32_t)(*ppos % BLOCK_SIZE);
+        uint32_t pblock;
+        int ret = osfs_map_block(oi, lblock, &pblock);
+        if(ret) break;
 
-    *ppos += len;
-    bytes_read = len;
+        size_t chunk = min_t(size_t, left, (size_t)(BLOCK_SIZE - off));
+        char *src = (char *)sb_info->data_blocks + pblock * BLOCK_SIZE + off;
 
-    return bytes_read;
+        if (copy_to_user(buf + copied, src, chunk)) return -EFAULT;
+
+        *ppos += chunk;
+        copied += chunk;
+        left -= chunk;
+    }
+    
+
+    return (ssize_t)copied;
 }
 
 
@@ -59,52 +66,45 @@ static ssize_t osfs_read(struct file *filp, char __user *buf, size_t len, loff_t
  */
 static ssize_t osfs_write(struct file *filp, const char __user *buf, size_t len, loff_t *ppos)
 {   
-    //Step1: Retrieve the inode and filesystem information
     struct inode *inode = file_inode(filp);
-    struct osfs_inode *osfs_inode = inode->i_private;
+    struct osfs_inode *oi = inode->i_private;
     struct osfs_sb_info *sb_info = inode->i_sb->s_fs_info;
-    void *data_block;
-    ssize_t bytes_written;
-    int ret;
 
-    // Step2: Check if a data block has been allocated; if not, allocate one
-    if(osfs_inode->i_blocks == 0) {
-        uint32_t block_number = 0;
-        ret = osfs_alloc_data_block(sb_info, &block_number);
-        if(ret == -ENOSPC) return -ENOSPC;
+    loff_t end_pos = *ppos + (loff_t)len;
+    uint32_t want_blocks = (uint32_t)((end_pos + BLOCK_SIZE - 1) / BLOCK_SIZE);
 
-        osfs_inode->i_block = block_number;
-        osfs_inode->i_blocks = 1;
+    int ret = osfs_ensure_blocks(sb_info, oi, want_blocks);
+    if (ret) return ret;
+
+    size_t left = len;
+    size_t written = 0;
+
+    while (left > 0) {
+        uint32_t lblock = (uint32_t)(*ppos / BLOCK_SIZE);
+        uint32_t off = (uint32_t)(*ppos % BLOCK_SIZE);
+        uint32_t pblock;
+
+        ret = osfs_map_block(oi, lblock, &pblock);
+        if (ret) return -EIO;
+
+        size_t chunk = min_t(size_t, left, (size_t)(BLOCK_SIZE - off));
+        char *dst = (char *)sb_info->data_blocks + pblock * BLOCK_SIZE + off;
+
+        if (copy_from_user(dst, buf + written, chunk)) return -EFAULT;
+        *ppos += chunk;
+        written += chunk;
+        left -= chunk;
     }
-
-    // Step3: Limit the write length to fit within one data block
-    if (*ppos + len > BLOCK_SIZE)
-        len = BLOCK_SIZE - *ppos;
-
-    // Step4: Write data from user space to the data block
-    char *base = (char *)sb_info->data_blocks + osfs_inode->i_block * BLOCK_SIZE;
-   data_block = base + *ppos;
-
-    if (copy_from_user(data_block, buf, len))
-        return -EFAULT;
-
-    // Step5: Update inode & osfs_inode attribute
-    *ppos += len;
-    bytes_written = len;
-
-    if (osfs_inode->i_size < *ppos)
-        osfs_inode->i_size = *ppos;
-
-    osfs_inode->__i_mtime = osfs_inode->__i_ctime = current_time(inode);
-
-    inode->i_size = osfs_inode->i_size;
-    inode_set_mtime_to_ts(inode, osfs_inode->__i_mtime);
-    inode_set_ctime_to_ts(inode, osfs_inode->__i_ctime);
-    inode->i_blocks = osfs_inode->i_blocks;
+    
+    if (oi->i_size < (uint32_t)(*ppos)) oi->i_size = (uint32_t)(*ppos);
+        
+    oi->__i_mtime = oi->__i_ctime = current_time(inode);
+    inode->i_size = oi->i_size;
+    inode_set_mtime_to_ts(inode, oi->__i_mtime);
+    inode_set_ctime_to_ts(inode, oi->__i_ctime);
+    
     mark_inode_dirty(inode);
-
-    // Step6: Return the number of bytes written 
-    return bytes_written;
+    return (ssize_t)written;
 }
 
 /**

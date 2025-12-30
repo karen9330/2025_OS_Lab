@@ -294,7 +294,9 @@ static int osfs_create(struct mnt_idmap *idmap, struct inode *dir, struct dentry
 
     // Step 5: Update the parent directory's metadata 
     dir->i_size = parent_inode->i_size;
-
+    inode_set_mtime_to_ts(dir, current_time(dir));
+    inode_set_ctime_to_ts(dir, current_time(dir));
+    
     // Step 6: Bind the inode to the VFS dentry
     d_instantiate(dentry, inode);
     pr_info("osfs_create: File '%.*s' created with inode %lu\n",
