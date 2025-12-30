@@ -2,6 +2,19 @@
 #include <linux/uaccess.h>
 #include "osfs.h"
 
+static void osfs_dump_extents(const char *tag, struct osfs_inode *oi)
+{
+    int e;
+    pr_info("[OSFS][%s] ino=%u size=%u blocks=%u extents=%u\n",
+            tag, oi->i_ino, oi->i_size, oi->i_blocks, oi->extents_count);
+
+    for (e = 0; e < oi->extents_count; e++) {
+        pr_info("  extent[%d] start=%u len=%u\n",
+                e, oi->extents[e].start, oi->extents[e].len);
+    }
+}
+
+
 /**
  * Function: osfs_get_osfs_inode
  * Description: Retrieves the osfs_inode structure for a given inode number.
@@ -149,7 +162,7 @@ int osfs_alloc_extent(struct osfs_sb_info *sb_info,
             run++;
             i++;
         }
-
+      
         if (run == need) {
             // 配置這段
             for (uint32_t b = 0; b < need; b++)
@@ -158,12 +171,13 @@ int osfs_alloc_extent(struct osfs_sb_info *sb_info,
             sb_info->nr_free_blocks -= need;
             *out_start = start;
             *out_len = need;
+            pr_info("[OSFS] alloc_extent need=%u -> start=%u len=%u\n", need, start, need);
             return 0;
         }
 
         // 不夠長就繼續往後找
     }
-
+    
     return -ENOSPC;
 }
 
@@ -186,6 +200,9 @@ int osfs_add_extent(struct osfs_inode *oi, uint32_t start, uint32_t len)
         if (last->start + last->len == start) {
             last->len += len; /* merge */
             oi->i_blocks += len;
+            pr_info("[OSFS] extent merge: last_start=%u new_len=%u => last_len=%u\n",
+        last->start, len, last->len);
+
             return 0;
         }
     }
@@ -196,6 +213,9 @@ int osfs_add_extent(struct osfs_inode *oi, uint32_t start, uint32_t len)
     oi->extents[oi->extents_count].len = len;
     oi->extents_count++;
     oi->i_blocks += len;
+    pr_info("[OSFS] extent add: idx=%u start=%u len=%u\n",
+        oi->extents_count, start, len);
+
     return 0;
 }
 
@@ -219,7 +239,9 @@ int osfs_map_block(const struct osfs_inode *oi,
 int osfs_ensure_blocks(struct osfs_sb_info *sb_info, struct osfs_inode *oi, uint32_t want_blocks)
 {
     if (want_blocks <= oi->i_blocks) return 0;
-    
+    pr_info("[OSFS] ensure_blocks ino=%u current=%u want=%u\n",
+        oi->i_ino, oi->i_blocks, want_blocks);
+
     while(oi->i_blocks < want_blocks) {
         uint32_t remain = want_blocks - oi->i_blocks;
 
@@ -245,5 +267,6 @@ int osfs_ensure_blocks(struct osfs_sb_info *sb_info, struct osfs_inode *oi, uint
             return ret;
         }
     }
+    osfs_dump_extents("ensure_done", oi);
     return 0;
 }

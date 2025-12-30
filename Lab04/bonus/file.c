@@ -2,6 +2,18 @@
 #include <linux/uaccess.h>
 #include "osfs.h"
 
+static void osfs_dump_extents(const char *tag, struct osfs_inode *oi)
+{
+    int e;
+    pr_info("[OSFS][%s] ino=%u size=%u blocks=%u extents=%u\n",
+            tag, oi->i_ino, oi->i_size, oi->i_blocks, oi->extents_count);
+
+    for (e = 0; e < oi->extents_count; e++) {
+        pr_info("  extent[%d] start=%u len=%u\n",
+                e, oi->extents[e].start, oi->extents[e].len);
+    }
+}
+
 /**
  * Function: osfs_read
  * Description: Reads data from a file.
@@ -66,12 +78,14 @@ static ssize_t osfs_read(struct file *filp, char __user *buf, size_t len, loff_t
  */
 static ssize_t osfs_write(struct file *filp, const char __user *buf, size_t len, loff_t *ppos)
 {   
+
     struct inode *inode = file_inode(filp);
     struct osfs_inode *oi = inode->i_private;
     struct osfs_sb_info *sb_info = inode->i_sb->s_fs_info;
 
     loff_t end_pos = *ppos + (loff_t)len;
     uint32_t want_blocks = (uint32_t)((end_pos + BLOCK_SIZE - 1) / BLOCK_SIZE);
+    pr_info("[OSFS] write ino=%lu ppos=%lld len=%zu\n",inode->i_ino, *ppos, len);
 
     int ret = osfs_ensure_blocks(sb_info, oi, want_blocks);
     if (ret) return ret;
@@ -104,6 +118,8 @@ static ssize_t osfs_write(struct file *filp, const char __user *buf, size_t len,
     inode_set_ctime_to_ts(inode, oi->__i_ctime);
     
     mark_inode_dirty(inode);
+    osfs_dump_extents("write_done", oi);
+
     return (ssize_t)written;
 }
 
