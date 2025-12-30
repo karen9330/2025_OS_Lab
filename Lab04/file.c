@@ -73,7 +73,7 @@ static ssize_t osfs_write(struct file *filp, const char __user *buf, size_t len,
         ret = osfs_alloc_data_block(sb_info, &block_number);
         if(ret == -ENOSPC) return -ENOSPC;
 
-        osfs_inode->i_block = block_no;
+        osfs_inode->i_block = block_number;
         osfs_inode->i_blocks = 1;
     }
 
@@ -82,7 +82,7 @@ static ssize_t osfs_write(struct file *filp, const char __user *buf, size_t len,
         len = BLOCK_SIZE - *ppos;
 
     // Step4: Write data from user space to the data block
-    char *base; = (char *)sb_info->data_blocks + osfs_inode->i_block * BLOCK_SIZE;
+    char *base = (char *)sb_info->data_blocks + osfs_inode->i_block * BLOCK_SIZE;
    data_block = base + *ppos;
 
     if (copy_from_user(data_block, buf, len))
@@ -98,8 +98,8 @@ static ssize_t osfs_write(struct file *filp, const char __user *buf, size_t len,
     osfs_inode->__i_mtime = osfs_inode->__i_ctime = current_time(inode);
 
     inode->i_size = osfs_inode->i_size;
-    inode->__i_mtime = osfs_inode->__i_mtime;
-    inode->__i_ctime = osfs_inode->__i_ctime;
+    inode_set_mtime_to_ts(inode, osfs_inode->__i_mtime);
+    inode_set_ctime_to_ts(inode, osfs_inode->__i_ctime);
     inode->i_blocks = osfs_inode->i_blocks;
     mark_inode_dirty(inode);
 
