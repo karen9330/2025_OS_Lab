@@ -23,7 +23,8 @@ void osfs_destroy_inode(struct inode *inode)
 
 
 /**
- * 它在 mount 的時候建立 superblock、配置整個 RAM backing store、建立 root inode, 最後回傳 0 代表掛載成功
+ * 它在 mount 的時候建立 superblock、配置整個 RAM backing store、建立 root inode
+ * 簡單來說就是建立「整個 file system 所需的記憶體空間」
  * Function: osfs_fill_super
  * Description: Initializes the superblock with filesystem-specific information during mount.
  * Inputs:

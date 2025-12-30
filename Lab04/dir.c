@@ -284,7 +284,7 @@ static int osfs_create(struct mnt_idmap *idmap, struct inode *dir, struct dentry
     osfs_inode->i_blocks = 0;
 
     // Step4: Parent directory entry update for the new file
-    ret = osfs_add_dir_entry(dir, inode->i_ino, dentry->d_name.name, dentry->d_name.len);
+    ret = osfs_add_dir_entry(dir, inode->i_no, dentry->d_name.name, dentry->d_name.len);
 
     if (ret) {
         pr_err("osfs_create: Failed to add directory entry\n");
@@ -294,9 +294,7 @@ static int osfs_create(struct mnt_idmap *idmap, struct inode *dir, struct dentry
 
     // Step 5: Update the parent directory's metadata 
     dir->i_size = parent_inode->i_size;
-    inode_set_mtime_to_ts(dir, current_time(dir));
-    inode_set_ctime_to_ts(dir, current_time(dir));
-    
+
     // Step 6: Bind the inode to the VFS dentry
     d_instantiate(dentry, inode);
     pr_info("osfs_create: File '%.*s' created with inode %lu\n",
@@ -318,3 +316,13 @@ const struct file_operations osfs_dir_operations = {
     .llseek = generic_file_llseek,
     // Add other operations as needed
 };
+
+/** ls /mnt/osfs 用到:
+ * osfs_dir_operations.iterate_shared = osfs_iterate 來遍歷所有根目錄內的檔案
+*/
+
+/**
+ * touch /mnt/osfs/a 用到：
+ * osfs_dir_inode_operations.lookup = osfs_lookup  確認是否已存在
+ * osfs_dir_inode_operations.create = osfs_create 若不存在才會建立
+*/

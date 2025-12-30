@@ -43,6 +43,7 @@ struct file_system_type osfs_type = {
     .fs_flags = FS_USERNS_MOUNT,
 };
 
+// Step1. 載入 insmod osfs.ko 時，會來這裡註冊 osfs file system
 /**
  * Function: osfs_init
  * Description: Initializes the osfs module by registering the filesystem.
@@ -85,6 +86,8 @@ static void __exit osfs_exit(void)
         pr_info("osfs: Successfully unregistered\n");
 }
 
+// Step2. mount -t osfs none /mnt/osfs 時 VFS 呼叫這個函式, mount 這個 file system
+// 接著立刻去呼叫 osfs_fill_super()
 /**
  * Function: osfs_mount
  * Description: Handles the mounting of the osfs filesystem.

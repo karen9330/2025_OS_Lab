@@ -127,3 +127,13 @@ const struct file_operations osfs_file_operations = {
 const struct inode_operations osfs_file_inode_operations = {
     // Add inode operations here, e.g., .getattr = osfs_getattr,
 };
+
+
+/** echo hi > /mnt/osfs/a 用到：
+ * osfs_file_operations.write = osfs_write 來寫入東西到檔案裡
+ */
+
+ /** cat /mnt/osfs/a 用到：
+  * osfs_file_operations.read = osfs_read 來讀檔案
+  * 
+  */
