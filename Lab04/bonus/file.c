@@ -40,22 +40,26 @@ static ssize_t osfs_read(struct file *filp, char __user *buf, size_t len, loff_t
 
     size_t left = len;
     size_t copied = 0;
-
+    
+    // Step1. 判斷還有沒有沒讀完的 bytes
     while (left > 0) {
+        // Step2. 把 logical block -> physical block
         uint32_t lblock = (uint32_t)(*ppos / BLOCK_SIZE);
         uint32_t off = (uint32_t)(*ppos % BLOCK_SIZE);
         uint32_t pblock;
         int ret = osfs_map_block(oi, lblock, &pblock);
         if(ret) break;
 
+        // Step3. 可能要讀的檔案是跨 blocks 的, 需要決定讀取當前 block 的範圍
         size_t chunk = min_t(size_t, left, (size_t)(BLOCK_SIZE - off));
-        char *src = (char *)sb_info->data_blocks + pblock * BLOCK_SIZE + off;
 
+        // Step4. 把資料取出來放到 user buffer
+        char *src = (char *)sb_info->data_blocks + pblock * BLOCK_SIZE + off;
         if (copy_to_user(buf + copied, src, chunk)) return -EFAULT;
 
-        *ppos += chunk;
-        copied += chunk;
-        left -= chunk;
+        *ppos += chunk;     // 更新讀檔案的位置
+        copied += chunk;    // 更新已經讀的 bytes 數
+        left -= chunk;      // 更新剩下還沒讀完的 bytes 數
     }
     
 
@@ -83,6 +87,7 @@ static ssize_t osfs_write(struct file *filp, const char __user *buf, size_t len,
     struct osfs_inode *oi = inode->i_private;
     struct osfs_sb_info *sb_info = inode->i_sb->s_fs_info;
 
+    // Step1. 先計算寫完檔案後需要的 bytes 數
     loff_t end_pos = *ppos + (loff_t)len;
     uint32_t want_blocks = (uint32_t)((end_pos + BLOCK_SIZE - 1) / BLOCK_SIZE);
     pr_info("[OSFS] write ino=%lu ppos=%lld len=%zu\n",inode->i_ino, *ppos, len);
@@ -93,7 +98,9 @@ static ssize_t osfs_write(struct file *filp, const char __user *buf, size_t len,
     size_t left = len;
     size_t written = 0;
 
+    // Step2. 判斷還有沒有還沒寫入的 bytes
     while (left > 0) {
+        // Step3. 把 logical block -> physical block
         uint32_t lblock = (uint32_t)(*ppos / BLOCK_SIZE);
         uint32_t off = (uint32_t)(*ppos % BLOCK_SIZE);
         uint32_t pblock;
@@ -101,10 +108,13 @@ static ssize_t osfs_write(struct file *filp, const char __user *buf, size_t len,
         ret = osfs_map_block(oi, lblock, &pblock);
         if (ret) return -EIO;
 
+        // Step4. 可能需要跨 blocks 寫, 所以要判斷當前的 block 還能再寫多少 bytes
         size_t chunk = min_t(size_t, left, (size_t)(BLOCK_SIZE - off));
-        char *dst = (char *)sb_info->data_blocks + pblock * BLOCK_SIZE + off;
 
+        // Step5. 把資料從 user buffer 取出放到 kernel buffer
+        char *dst = (char *)sb_info->data_blocks + pblock * BLOCK_SIZE + off;
         if (copy_from_user(dst, buf + written, chunk)) return -EFAULT;
+        
         *ppos += chunk;
         written += chunk;
         left -= chunk;

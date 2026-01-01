@@ -108,7 +108,7 @@ struct inode *osfs_iget(struct super_block *sb, unsigned long ino)
     return inode;
 }
 
-/**
+/** Not used!!!!
  * Function: osfs_alloc_data_block
  * Description: Allocates a free data block from the block bitmap.
  * Inputs:
@@ -141,6 +141,7 @@ void osfs_free_data_block(struct osfs_sb_info *sb_info, uint32_t block_no)
 }
 
 /* -------- extent -------- */
+// 找到 need 個連續的空 block, 並把它們標成已用
 int osfs_alloc_extent(struct osfs_sb_info *sb_info,
                              uint32_t need,
                              uint32_t *out_start,
@@ -149,22 +150,23 @@ int osfs_alloc_extent(struct osfs_sb_info *sb_info,
     uint32_t i = 0;
 
     while (i < sb_info->block_count) {
-        // 找到一個空 block 當開頭
+        // Step1. 跳過已用 block, 找第一個空 block 當開頭
         while (i < sb_info->block_count && test_bit(i, sb_info->block_bitmap))
             i++;
+        // 沒有空的 block 可以配置
         if (i == sb_info->block_count) break;
 
         uint32_t start = i;
         uint32_t run = 0;
 
-        // 數這段連續空 block 有多長
+        // Step2. 往後數連續空 block, 最多數到 need
         while (i < sb_info->block_count && !test_bit(i, sb_info->block_bitmap) && run < need) {
             run++;
             i++;
         }
-      
+        
+        // Step3. 如果 run == need, 就代表這一段夠長
         if (run == need) {
-            // 配置這段
             for (uint32_t b = 0; b < need; b++)
                 set_bit(start + b, sb_info->block_bitmap);
 
@@ -172,7 +174,7 @@ int osfs_alloc_extent(struct osfs_sb_info *sb_info,
             *out_start = start;
             *out_len = need;
             pr_info("[OSFS] alloc_extent need=%u -> start=%u len=%u\n", need, start, need);
-            return 0;
+            return 0;   // 配置成功回傳 0
         }
 
         // 不夠長就繼續往後找
@@ -190,6 +192,7 @@ void osfs_zero_blocks(struct osfs_sb_info *sb_info, uint32_t start, uint32_t len
     }
 }
 
+// 把分配到的 (start, len) 加到 osfs_inode 的 extents[]
 int osfs_add_extent(struct osfs_inode *oi, uint32_t start, uint32_t len)
 {
     if (len == 0)
@@ -197,11 +200,16 @@ int osfs_add_extent(struct osfs_inode *oi, uint32_t start, uint32_t len)
     
     if (oi->extents_count > 0) {
         struct osfs_extent *last = &oi->extents[oi->extents_count - 1];
+        /* 
+            如果新分配的 extent 剛好緊接在最後一個 extent 後面，就把它 merge 在同一個 extent 中
+            例如: extents[0] = {start=2, len=3} (用 block2~4), 若新的 extents = {start=5, len=2}
+            則可以和 extents[0] 合併在一起
+        */ 
         if (last->start + last->len == start) {
-            last->len += len; /* merge */
+            last->len += len;
             oi->i_blocks += len;
             pr_info("[OSFS] extent merge: last_start=%u new_len=%u => last_len=%u\n",
-        last->start, len, last->len);
+                    last->start, len, last->len);
 
             return 0;
         }
@@ -209,16 +217,18 @@ int osfs_add_extent(struct osfs_inode *oi, uint32_t start, uint32_t len)
     if (oi->extents_count >= OSFS_MAX_EXTENTS)
         return -ENOSPC;
     
+    // 新增 extent
     oi->extents[oi->extents_count].start = start;
     oi->extents[oi->extents_count].len = len;
     oi->extents_count++;
     oi->i_blocks += len;
     pr_info("[OSFS] extent add: idx=%u start=%u len=%u\n",
-        oi->extents_count, start, len);
+            oi->extents_count, start, len);
 
     return 0;
 }
 
+// read/write 需要用到的 mapping
 int osfs_map_block(const struct osfs_inode *oi,
                           uint32_t lblock,
                           uint32_t *pblock)
@@ -240,25 +250,25 @@ int osfs_ensure_blocks(struct osfs_sb_info *sb_info, struct osfs_inode *oi, uint
 {
     if (want_blocks <= oi->i_blocks) return 0;
     pr_info("[OSFS] ensure_blocks ino=%u current=%u want=%u\n",
-        oi->i_ino, oi->i_blocks, want_blocks);
+            oi->i_ino, oi->i_blocks, want_blocks);
 
+    // 負責決定要做幾輪
     while(oi->i_blocks < want_blocks) {
-        uint32_t remain = want_blocks - oi->i_blocks;
+        uint32_t remain = want_blocks - oi->i_blocks;   // 還缺 remain 個 blocks
 
         int ret = -ENOSPC;
         uint32_t start = 0, len = 0;
         
-        for (uint32_t try_len = remain; try_len >= 1; try_len--) {
+        // 決定這一輪可以拿到最多幾個 blocks
+        for (uint32_t try_len = remain; try_len > 0; try_len--) {
             ret = osfs_alloc_extent(sb_info, try_len, &start, &len);
-            if (ret == 0)
-                break;
-            if (try_len == 1)
-                break;
+            if (ret == 0) break;
         }
         if (ret) return ret;
         osfs_zero_blocks(sb_info, start, len);
         ret = osfs_add_extent(oi, start, len);
-
+        
+        // oi->extents_count >= OSFS_MAX_EXTENTS 發生時要把 blocks 還回去
         if (ret) {
             /* rollback allocated blocks */
             for (uint32_t b = 0; b < len; b++)

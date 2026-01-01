@@ -78,8 +78,8 @@ struct osfs_inode {
     struct timespec64 __i_mtime;        // Last modification time
     struct timespec64 __i_ctime;        // Creation time
     
-    uint32_t extents_count;
-    struct osfs_extent extents[OSFS_MAX_EXTENTS];
+    uint32_t extents_count;             // 使用的 extent 數量
+    struct osfs_extent extents[OSFS_MAX_EXTENTS];   // 每個 extent 放的 block 位置
 };
 
 struct inode *osfs_iget(struct super_block *sb, unsigned long ino);

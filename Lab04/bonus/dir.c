@@ -3,6 +3,7 @@
 #include <linux/timekeeping.h>
 #include "osfs.h"
 
+// 根據第 n 個 directory entry, 回傳 physical address
 static inline void *osfs_dir_entry_ptr(struct osfs_sb_info *sb_info,
                                        struct osfs_inode *dir_oi,
                                        uint32_t entry_index)
@@ -17,29 +18,28 @@ static inline void *osfs_dir_entry_ptr(struct osfs_sb_info *sb_info,
     return (char *)sb_info->data_blocks + pblock * BLOCK_SIZE + within * sizeof(struct osfs_dir_entry);
 }
 
+// 在 directory 中新增一個 entry
 static int osfs_add_dir_entry(struct inode *dir, uint32_t inode_no, const char *name, size_t name_len)
 {
     struct osfs_sb_info *sb_info = dir->i_sb->s_fs_info;
     struct osfs_inode *parent = dir->i_private;
 
-    if (name_len == 0 || name_len >= MAX_FILENAME_LEN)
-        return -ENAMETOOLONG;
+    if (name_len == 0 || name_len >= MAX_FILENAME_LEN) return -ENAMETOOLONG;
 
     uint32_t entry_count = parent->i_size / sizeof(struct osfs_dir_entry);
 
-    /* ensure directory has enough blocks to hold this entry */
+    // 確保 directory 有足夠的 blocks 放新的 entry
     uint32_t need_block_index = entry_count / MAX_DIR_ENTRIES;
     uint32_t want_blocks = need_block_index + 1;
 
+    // osfs_ensure_blocks() 才會真正去配置 blocks
     int ret = osfs_ensure_blocks(sb_info, parent, want_blocks);
-    if (ret)
-        return ret;
+    if (ret) return ret;
 
-    /* check duplicate */
+    // 檢查重複命名
     for (uint32_t i = 0; i < entry_count; i++) {
         struct osfs_dir_entry *e = osfs_dir_entry_ptr(sb_info, parent, i);
-        if (!e)
-            return -EIO;
+        if (!e) return -EIO;
 
         if (strlen(e->filename) == name_len &&
             strncmp(e->filename, name, name_len) == 0) {
@@ -48,8 +48,7 @@ static int osfs_add_dir_entry(struct inode *dir, uint32_t inode_no, const char *
     }
 
     struct osfs_dir_entry *new_e = osfs_dir_entry_ptr(sb_info, parent, entry_count);
-    if (!new_e)
-        return -EIO;
+    if (!new_e) return -EIO;
 
     strncpy(new_e->filename, name, name_len);
     new_e->filename[name_len] = '\0';
@@ -74,8 +73,7 @@ static struct dentry *osfs_lookup(struct inode *dir, struct dentry *dentry, unsi
 
     for (uint32_t i = 0; i < entry_count; i++) {
         struct osfs_dir_entry *e = osfs_dir_entry_ptr(sb_info, parent, i);
-        if (!e)
-            return NULL;
+        if (!e) return NULL;
 
         if (strlen(e->filename) == dentry->d_name.len &&
             strncmp(e->filename, dentry->d_name.name, dentry->d_name.len) == 0) {
@@ -102,16 +100,13 @@ static int osfs_iterate(struct file *filp, struct dir_context *ctx)
 
     uint32_t entry_count = dir_oi->i_size / sizeof(struct osfs_dir_entry);
 
-    /* ctx->pos: 0 '.' , 1 '..', entries start at pos=2 */
     uint32_t i = (ctx->pos >= 2) ? (uint32_t)(ctx->pos - 2) : 0;
 
     for (; i < entry_count; i++) {
         struct osfs_dir_entry *e = osfs_dir_entry_ptr(sb_info, dir_oi, i);
-        if (!e)
-            return 0;
+        if (!e) return 0;
 
-        if (!dir_emit(ctx, e->filename, strlen(e->filename), e->inode_no, DT_UNKNOWN))
-            return 0;
+        if (!dir_emit(ctx, e->filename, strlen(e->filename), e->inode_no, DT_UNKNOWN)) return 0;
 
         ctx->pos++;
     }
@@ -119,7 +114,7 @@ static int osfs_iterate(struct file *filp, struct dir_context *ctx)
     return 0;
 }
 
-/* extent-based new inode: DELAYED allocation (no blocks here) */
+/* extent-based new inode: 只有在 write 的時候才會 osfs_ensure_blocks() 分配 blocks*/
 struct inode *osfs_new_inode(const struct inode *dir, umode_t mode)
 {
     struct super_block *sb = dir->i_sb;
@@ -186,11 +181,12 @@ static int osfs_create(struct mnt_idmap *idmap,
     if (dentry->d_name.len == 0 || dentry->d_name.len >= MAX_FILENAME_LEN)
         return -ENAMETOOLONG;
 
-    /* create new regular file inode (no blocks allocated yet) */
+    // 建立新 inode (no blocks allocated)
     struct inode *inode = osfs_new_inode(dir, S_IFREG | mode);
     if (IS_ERR(inode))
         return PTR_ERR(inode);
 
+    // 把這個檔案加入 parent directory entries
     int ret = osfs_add_dir_entry(dir, (uint32_t)inode->i_ino,
                                  dentry->d_name.name, dentry->d_name.len);
     if (ret) {
@@ -198,6 +194,7 @@ static int osfs_create(struct mnt_idmap *idmap,
         return ret;
     }
 
+    // 把 inode 綁到 dentry
     d_instantiate(dentry, inode);
     mark_inode_dirty(inode);
     return 0;
